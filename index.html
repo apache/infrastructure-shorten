@@ -18,7 +18,11 @@
         <div style="display: inline-block; width: 200px;"><b>ID:</b></div>
         <div style="display: inline-block; width: 600px;"><input type="text" name="uid" style="width: 160px;" placeholder="accepts [-._a-zA-Z0-9]+"/> (Optional, leave blank to auto-generate)</div>
     </div>
-    <small><input type="checkbox" name="override" value="yes" id="override"/><label for="override">Override existing link (only available to link owners and root@</label>).</small><br/>
+    <div>
+        <div style="display: inline-block; width: 200px;"><b>Share editing with project:</b></div>
+        <div style="display: inline-block; width: 600px;"><input type="text" name="shared_with_project" style="width: 160px;" placeholder="e.g. httpd"/> (Optional. Leave blank to keep project sharing unchanged.)</div>
+    </div>
+    <small><input type="checkbox" name="override" value="yes" id="override"/><label for="override">Override existing link (only available to the link owner, members of the current project, and root@).</label></small><br/>
     <input type="submit" value="Get short-URL"/>
 </form>
 <p style="font-size: 0.8rem; margin-top: 30px;">
