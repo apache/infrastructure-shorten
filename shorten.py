@@ -141,8 +141,7 @@ async def list_urls():
 
 if __name__ == "__main__":
     # Make sure the shortlinks table exists
-    if not db.table_exists("shortlinks"):
-        db.runc(migrate.DB_CREATE_STATEMENT)
+    migrate.initialize(db)
 
     # Load stored URLs into memory
     for record in db.fetch("shortlinks", limit=0):
