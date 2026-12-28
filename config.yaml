@@ -1,6 +1,7 @@
 port: 8082   # Port to listen on, localhost is always implied.
 db: /x1/shorten/shortlinks.db  # Where to store/load shortlinks to/from
 valid_id_characters: ".-_abcdefghijklmnopqrstuvwxyz0123456789"  # valid characters in new shortlink IDs
+ldap_projects_url: https://whimsy.apache.org/public/public_ldap_projects.json
 admins:   # Folks that may override old links
   - cml
   - dfoulks

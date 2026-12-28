@@ -18,14 +18,43 @@ import quart
 import yaml
 import asfpy.sqlite
 import migrate
+import json
 import random
 import string
 import time
+import urllib.request
+from http.client import HTTPException
 
 app = quart.Quart(__name__)
 config = yaml.safe_load(open("config.yaml"))
 db = asfpy.sqlite.db(config["db"])
 url_cache = {}
+
+
+@quart.utils.run_sync
+def fetch_project_rosters():
+    url = config["ldap_projects_url"]
+    try:
+        with urllib.request.urlopen(url, timeout=5) as response:
+            projects = json.load(response)["projects"]
+        if not isinstance(projects, dict):
+            raise ValueError("Invalid project directory")
+        rosters = {}
+        for name, project in projects.items():
+            members = project.get("members") if isinstance(project, dict) else None
+            rosters[name] = members if isinstance(members, list) else None
+        return rosters
+    except (OSError, HTTPException, ValueError, KeyError, TypeError):
+        quart.abort(quart.Response("ASF projects cannot be looked up right now\n", 503, content_type="text/plain"))
+
+
+async def is_project_member(user, project):
+    if not project:
+        return False
+    members = (await fetch_project_rosters()).get(project, [])
+    if members is None:
+        quart.abort(quart.Response("Invalid project roster\n", 503, content_type="text/plain"))
+    return user in members
 
 
 def random_id(length=5):
@@ -68,6 +97,7 @@ async def store_url():
     link_id = postdata.get("uid")
     url = postdata.get("url")
     override = postdata.get("override")
+    shared_with_project = postdata.get("shared_with_project", "").strip().lower() or None
     whoami = quart.request.headers.get("X-Authenticated-User")
     if not whoami:
         return "Please authenticate!", 403
@@ -80,16 +110,40 @@ async def store_url():
             headers={"Content-Type": "text/plain"},
         )
 
+    if shared_with_project:
+        rosters = await fetch_project_rosters()
+        if shared_with_project not in rosters:
+            return "The provided project is not an ASF LDAP project\n", 400, {"Content-Type": "text/plain"}
+        if rosters[shared_with_project] is None:
+            return "Invalid project roster\n", 503, {"Content-Type": "text/plain"}
+
     # Validate link id if set
     if link_id:
         if link_id in url_cache:
-            original_owner = url_cache[link_id]["owner"]
-            if (whoami not in config["admins"] and original_owner != whoami) or override != "yes":
+            link = url_cache[link_id]
+            original_owner = link["owner"]
+            current_project = link["shared_with_project"]
+            if override != "yes" or (
+                whoami not in config["admins"]
+                and original_owner != whoami
+                and not await is_project_member(whoami, current_project)
+            ):
+                project_clause = f", members of {current_project}," if current_project else ""
                 return (
-                    f"A short link with the ID '{link_id}' already exists. The original owner ({original_owner}) or Infra can override this link by ticking the override box.\n",
+                    f"A short link with the ID '{link_id}' already exists. The owner ({original_owner})"
+                    f"{project_clause} or Infra can override this link by ticking the override box.\n",
                     403,
                     {"Content-Type": "text/plain"},
                 )
+            # A concurrent save replaces the cached record during the membership check.
+            if url_cache.get(link_id) is not link:
+                return (
+                    f"The short link '{link_id}' changed while we were checking your access. "
+                    "Your edit was not saved. Review the link before trying again.\n",
+                    409,
+                    {"Content-Type": "text/plain"},
+                )
+            shared_with_project = shared_with_project or current_project
 
         elif any(char not in config["valid_id_characters"] for char in link_id.lower()):
             return (
@@ -110,6 +164,7 @@ async def store_url():
         "url": url,
         "owner": whoami,
         "created": int(time.time()),
+        "shared_with_project": shared_with_project,
     }
     db.upsert("shortlinks", new_record, id=link_id)
     url_cache[link_id] = new_record
